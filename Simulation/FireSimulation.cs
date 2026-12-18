@@ -20,7 +20,7 @@ namespace FireOverhaul.Simulation
         public float cookingSlotTemperature;
         public float forgeTemperature;
         private float corePower;
-        private float totalRadiantPower;
+        public float totalRadiantPower;
         public float flamePower;
         public float coalsPower;
         public float emberPower;
