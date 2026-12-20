@@ -173,14 +173,14 @@ namespace FireOverhaul.Simulation
         public void UpdateStats(FireSimulation fireSim, float gameDeltaTime)
         {
 
-            float ignitionRangePosition = Mathf.InverseLerp(minIgnitionTemp, ignitionTemp, fireSim.totalFireTemperature);
+            float ignitionRangePosition = Mathf.InverseLerp(minIgnitionTemp, ignitionTemp, fireSim.effectiveTemperature);
             float speed = Mathf.Lerp(MIN_IGNITION_SPEED, 1, ignitionRangePosition);
             float timeToIgniteActual = timeToIgniteAtTemp / speed;
 
             heatDrainPower = 0f;
             if ((state == FireFuelItemState.Cold || state == FireFuelItemState.Heating) && preheatEnergyRemaining > 0f && gameDeltaTime > 0f)
             {
-                float absorption = maxPowerOutput * HEAT_DRAIN_RATE * Mathf.Clamp01(fireSim.totalFireTemperature / ignitionTemp);
+                float absorption = maxPowerOutput * HEAT_DRAIN_RATE * Mathf.Clamp01(fireSim.effectiveTemperature / ignitionTemp);
                 heatDrainPower = Mathf.Min(absorption, preheatEnergyRemaining / gameDeltaTime);
                 preheatEnergyRemaining -= heatDrainPower * gameDeltaTime;
             }
@@ -189,7 +189,7 @@ namespace FireOverhaul.Simulation
             {
 
                 ignitionProgress = Mathf.Max(0f, ignitionProgress - gameDeltaTime / (timeToIgniteAtTemp * 60f)); //this ensures if it was previously lit the process isn't restarted completely
-                if (fireSim.totalFireTemperature >= minIgnitionTemp)
+                if (fireSim.effectiveTemperature >= minIgnitionTemp)
                 {
                     //Main.Logger.Log($"Fire temp is hot enough to ignite fuel {name}", ComplexLogger.FlaggedLoggingLevel.Debug);
                     state = FireFuelItemState.Heating;
@@ -198,9 +198,9 @@ namespace FireOverhaul.Simulation
             else if (state == FireFuelItemState.Heating)
             {
 
-                if (fireSim.totalFireTemperature < minIgnitionTemp) state = FireFuelItemState.Cold;
+                if (fireSim.effectiveTemperature < minIgnitionTemp) state = FireFuelItemState.Cold;
 
-                float excessTemp = fireSim.totalFireTemperature - ignitionTemp;
+                float excessTemp = fireSim.effectiveTemperature - ignitionTemp;
 
                 float heatingRatio = Mathf.Clamp(
                     1f + excessTemp / 500f,
@@ -441,6 +441,18 @@ namespace FireOverhaul.Simulation
             }
 
             return 0f;
+        }
+
+        // How strongly this item's power reacts to airflow in its current state; unlit fuel doesn't react.
+        public float GetAirflowExponent()
+        {
+            switch (state)
+            {
+                case FireFuelItemState.Burning: return AIRFLOW_EXP_BURNING;
+                case FireFuelItemState.Coals: return AIRFLOW_EXP_COALS;
+                case FireFuelItemState.Embers: return AIRFLOW_EXP_EMBERS;
+                default: return 0f;
+            }
         }
 
         public float GetRadiantPower()

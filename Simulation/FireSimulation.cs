@@ -44,8 +44,15 @@ namespace FireOverhaul.Simulation
 
         public float airflowMin = 0.25f;
 
+        //blow on fire
+
+        public float blowHeat = 0f; // °C the breath adds on top of the core, only ever read through effectiveTemperature
+
+        public float blowHeatFactor = 0f; // breath airflow boost: airflow is multiplied by (1 + this), fades back to 0 after a blow
+
+        public float effectiveTemperature => totalFireTemperature + blowHeat; 
+
         public float heatConcentrationFactor = 1f;
-        public float GetAirflow(float control) => Mathf.Lerp(airflowMin, 1f, control);
         public float airflow => GetAirflow(airflowControl);
 
         //scene load
@@ -86,6 +93,12 @@ namespace FireOverhaul.Simulation
 
         public const float COOK_HEAT_TIME_CONSTANT = 120f; // game seconds
         public const float COOK_COOL_TIME_CONSTANT = 480f;
+
+        public const float AIRFLOW_OPEN_COALS_TIME = 10800f; // game seconds, 3 hours
+        public const float AIRFLOW_OPEN_RATE_CONSTANT = 0.3f;
+        public const float BLOW_AIRFLOW_BOOST = 0.5f;       // a full breath multiplies airflow by 1.5
+        public const float BLOW_FADE_TIME_CONSTANT = 7f;    // game seconds for the increased airflow from blowing to die out
+        public const float BLOW_HEAT_TIME_CONSTANT = 10f;    // game seconds for the glow to follow the increased airflow, up and down
 
         //output heat
         public const float MAX_RADIANT_HEAT = 80f;     // °C, vanilla max
@@ -132,6 +145,9 @@ namespace FireOverhaul.Simulation
             float totalEnergyRemainingAsFlame = 0f;
             float flamingEnergyDifference = 0f; //energy difference of all burning fuel before and after this step
 
+            float breathMultiplier = 1f + blowHeatFactor;
+            float boostedCorePower = 0f; 
+
             foreach (FireFuelItem fuel in fuelPool)
             {
 
@@ -148,6 +164,7 @@ namespace FireOverhaul.Simulation
 
                 totalUnweightedPower += fuel.currentPowerOutput;
                 corePower += weightedAmount - fuel.heatDrainPower;
+                boostedCorePower += weightedAmount * Mathf.Pow(breathMultiplier, fuel.GetAirflowExponent()) - fuel.heatDrainPower;
                 totalRadiantPower += fuel.GetRadiantPower();
 
 
@@ -178,11 +195,17 @@ namespace FireOverhaul.Simulation
             }
 
             corePower = Mathf.Max(corePower, 0f); //power can't be negative
+            boostedCorePower = Mathf.Max(boostedCorePower, 0f);
 
             fuelPool.RemoveAll(f => f.state == Enums.FireFuelItemState.Ash);
 
             //core internal temperature
-            float targetTemp = CalculateCoreTemperature();
+            float targetTemp = CalculateCoreTemperature(corePower);
+
+            //blowing on the fire, the glow is how much hotter the fire would run with the increased airflow, it follows the blow and dies with it
+            float blowHeatTarget = Mathf.Max(0f, CalculateCoreTemperature(boostedCorePower) - targetTemp);
+            blowHeat = CalculateSmoothing(blowHeat, blowHeatTarget, BLOW_HEAT_TIME_CONSTANT, dt);
+            blowHeatFactor = CalculateSmoothing(blowHeatFactor, 0f, BLOW_FADE_TIME_CONSTANT, dt);
 
             float windDependentCoolingConstant = windAffected ? TEMP_COOL_TIME_CONSTANT - 30f : TEMP_COOL_TIME_CONSTANT;
 
@@ -228,15 +251,17 @@ namespace FireOverhaul.Simulation
             {
                 if (totalEnergyRemainingAsFlame <= 0f)
                 {
-                    airflowControl = 1f;
+                    airflowControl = CalculateSmoothing(airflowControl, 1f, AIRFLOW_OPEN_COALS_TIME, dt);
                 }
                 else
                 {
                     float burnedFraction = Mathf.Clamp01(flamingEnergyDifference / totalEnergyRemainingAsFlame);
                     float airflowDifference = 1f - airflowControl;
-                    airflowControl = 1f - airflowDifference * (1f - burnedFraction);
+                    airflowControl = 1f - airflowDifference * (1f - burnedFraction * AIRFLOW_OPEN_RATE_CONSTANT);
                 }
             }
+
+
 
             //Main.Logger.Log($"core {totalFireTemperature:0} | power {corePower:0} | coalShare {coalShareDebug:0.00} | limit {ambientTemperature + riselimitDebug:0}", ComplexLogger.FlaggedLoggingLevel.Debug);
         }
@@ -296,7 +321,7 @@ namespace FireOverhaul.Simulation
         }
 
         //temperature methods
-        private float CalculateCoreTemperature()
+        private float CalculateCoreTemperature(float power)
         {
             float coalFactor = totalUnweightedPower > 0f ? totalCoalFuelPower / totalUnweightedPower : 0f;
             //coalShareDebug = coalFactor;
@@ -305,7 +330,7 @@ namespace FireOverhaul.Simulation
 
             float heatConcentrationAmt = type == FireType.Forge ? GetForgeHeatConcentration() : heatConcentrationFactor;
 
-            float temperatureGain = BASELINE_INTERNAL_TEMP * Mathf.Pow(corePower * heatConcentrationAmt / BASELINE_POWER, 0.35f);
+            float temperatureGain = BASELINE_INTERNAL_TEMP * Mathf.Pow(power * heatConcentrationAmt / BASELINE_POWER, 0.35f);
             float windTemperatureLoss = windAffected ? TEMP_WIND_AFFECT_AMOUNT : 0f;
             return Mathf.Clamp(ambientTemperature + Mathf.Min(temperatureGain, temperatureGainLimit) - windTemperatureLoss, ambientTemperature, Mathf.Infinity);
         }
@@ -392,13 +417,14 @@ namespace FireOverhaul.Simulation
 
         public void BlowOnFire()
         {
-            if (totalFireTemperature <= 200f) //these are testing values
-            {
-                totalFireTemperature *= 4f;
-            }
-            else totalFireTemperature /= 20f;
+            if (state != FireState.Dwindling && state != FireState.Coals && state != FireState.Embers) return;
+
+            blowHeatFactor = BLOW_AIRFLOW_BOOST;
+
         }
 
+        public float GetAirflow(float control) => Mathf.Lerp(airflowMin, 1f, control);
+        
         public void UpdateAirflow(float value)
         {
             airflowControl = value;

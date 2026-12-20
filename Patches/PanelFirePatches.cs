@@ -155,6 +155,7 @@ namespace FireOverhaul.Patches
                 if (fire != null && row != null && row.Name != null) row.Name.text = fire.GetAirflowLabel();
 
                 RemoveFuelButton.Update(__instance);
+                BlowFireButton.Update(__instance);
                 CoreTempLabel.Update(__instance, fire);
 			}
 
@@ -203,7 +204,7 @@ namespace FireOverhaul.Patches
             {
                 if (fire == null || panel.m_Label_FireTemperature == null) return;
 
-                panel.m_Label_FireTemperature.text = Utils.GetHeatIncreaseText(fire.fireSim.totalFireTemperature, false, panel.m_FireplaceInteraction.Fire);
+                panel.m_Label_FireTemperature.text = Utils.GetHeatIncreaseText(fire.fireSim.effectiveTemperature, false, panel.m_FireplaceInteraction.Fire);
 
                 if (caption == null) RenameCaption(panel.m_Label_FireTemperature);
             }
@@ -292,7 +293,7 @@ namespace FireOverhaul.Patches
                 button = copy;
             }
 
-            private static Transform? FindTemplate(Panel_FeedFire panel)
+            internal static Transform? FindTemplate(Panel_FeedFire panel)
             {
                 foreach (Transform node in panel.GetComponentsInChildren<Transform>(true))
                 {
@@ -310,7 +311,7 @@ namespace FireOverhaul.Patches
                 return false;
             }
 
-            private static UIButton? FindClickable(GameObject root)
+            internal static UIButton? FindClickable(GameObject root)
             {
                 foreach (UIButton candidate in root.GetComponentsInChildren<UIButton>(true))
                 {
@@ -322,6 +323,125 @@ namespace FireOverhaul.Patches
             private static void OnClick(Panel_FeedFire panel)
             {
                 Panel_FeedFire_AddSlider.GetFire(panel)?.RemoveUnburntFuel();
+            }
+        }
+
+        // "Blow Fire" mouse button, placed to the right of the airflow slider.
+        // Same clone as RemoveFuelButton; it lives under the mouse-button container, so it hides with it on a controller.
+        internal static class BlowFireButton
+        {
+            private const string LABEL = "Blow Fire";
+            private const float GAP = 30f; // UI units between the slider's value label and the button
+
+            private static GameObject? button;
+            private static UIWidget[] buttonWidgets = Array.Empty<UIWidget>();
+
+            public static void Update(Panel_FeedFire panel)
+            {
+                if (button == null) Build(panel);
+                if (button == null) return;
+
+                bool show = Panel_FeedFire_AddSlider.GetFire(panel) != null;
+                if (button.activeSelf != show) button.SetActive(show);
+
+                // Done every frame: the button and the slider sit under different parents, so line them up in world space.
+                if (show) PlaceNextToSlider();
+            }
+
+            private static void Build(Panel_FeedFire panel)
+            {
+                Transform? template = RemoveFuelButton.FindTemplate(panel);
+
+                if (template == null || RemoveFuelButton.FindClickable(template.gameObject) == null) return;
+
+                GameObject holder = new GameObject("FireOverhaul Button Holder");
+                holder.SetActive(false);
+
+                GameObject copy = UnityEngine.Object.Instantiate(template.gameObject, holder.transform, false);
+                copy.name = "Button_BlowFire";
+
+                foreach (GenericButtonMouseSpawner spawner in copy.GetComponentsInChildren<GenericButtonMouseSpawner>(true))
+                {
+                    UnityEngine.Object.DestroyImmediate(spawner);
+                }
+                foreach (UILocalize localize in copy.GetComponentsInChildren<UILocalize>(true))
+                {
+                    UnityEngine.Object.DestroyImmediate(localize);
+                }
+
+                copy.transform.SetParent(template.parent, false);
+                UnityEngine.Object.Destroy(holder);
+
+                foreach (Transform node in copy.GetComponentsInChildren<Transform>(true))
+                {
+                    node.gameObject.layer = template.gameObject.layer;
+                }
+
+                foreach (UILabel label in copy.GetComponentsInChildren<UILabel>(true))
+                {
+                    label.text = LABEL;
+                }
+
+                UIButton clickable = RemoveFuelButton.FindClickable(copy)!;
+                clickable.onClick.Clear();
+                EventDelegate.Set(clickable.onClick, new Action(() => OnClick(panel)));
+                clickable.isEnabled = true;
+
+                buttonWidgets = copy.GetComponentsInChildren<UIWidget>(true).ToArray();
+
+                copy.SetActive(false);
+                button = copy;
+            }
+
+            private static void PlaceNextToSlider()
+            {
+                SliderRow? row = Panel_FeedFire_AddSlider.airflowRow;
+                if (button == null || row == null || row.Root == null) return;
+
+                ConsoleSlider console = row.Root.GetComponent<ConsoleSlider>();
+                if (console == null || console.m_SliderObject == null) return;
+
+                Transform parent = button.transform.parent;
+
+                // The slider object holds the bar and the value label ("85%"), not the row name.
+                if (!TryGetBounds(console.m_SliderObject.GetComponentsInChildren<UIWidget>(true), parent, out Bounds slider)) return;
+                if (!TryGetBounds(buttonWidgets, parent, out Bounds own)) return;
+
+                Vector3 p = button.transform.localPosition;
+                p.x += slider.max.x + GAP - own.min.x;   // button's left edge just right of the slider
+                p.y += slider.center.y - own.center.y;   // vertically centred on the slider
+                button.transform.localPosition = p;
+            }
+
+            // Bounds of the visible widgets, in relativeTo's local space.
+            private static bool TryGetBounds(IEnumerable<UIWidget> widgets, Transform relativeTo, out Bounds bounds)
+            {
+                bounds = default;
+                bool any = false;
+
+                foreach (UIWidget widget in widgets)
+                {
+                    if (widget == null || !widget.enabled || !widget.gameObject.activeInHierarchy || widget.color.a <= 0.01f) continue;
+
+                    var corners = widget.worldCorners;
+                    for (int i = 0; i < 4; i++)
+                    {
+                        Vector3 local = relativeTo.InverseTransformPoint(corners[i]);
+                        if (!any)
+                        {
+                            bounds = new Bounds(local, Vector3.zero);
+                            any = true;
+                        }
+                        else bounds.Encapsulate(local);
+                    }
+                }
+
+                return any;
+            }
+
+            private static void OnClick(Panel_FeedFire panel)
+            {
+                Panel_FeedFire_AddSlider.GetFire(panel)?.fireSim.BlowOnFire();
             }
         }
 
