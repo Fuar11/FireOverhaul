@@ -60,7 +60,7 @@ Each fuel type releases its energy along its own curve while burning, and every 
 - **Coal:** slow to get going and spends very little time in flames. Most of its life is spent as coals (duh)
 - **Tinder, paper, cash, cattail heads, lichen:** burn hardest the moment they catch, then fade quickly. They leave almost nothing behind.
 
-#### Slow decay (coals)
+#### Slow decay (Coals)
 
 Once fuel turns to coals, it puts out much less power than it did in flames, except for coal, which stays strong. Coals fade slowly at first, then faster as they near their end. They count far more toward the fire's core temperature than their power suggests, which is why a good coal bed keeps a fire hot and lights new fuel so easily.
 
@@ -79,7 +79,6 @@ The fire's overall state is displayed on the HUD when you look at a fire. It dep
 | Dwindling Flames | Small flames, recently started or waning fire |
 | Glowing Coals | No real flames, but ample coals, hot and good for long |
 | Embers | The cool long lasting remains of the fire |
-
 
 ## Temperature
 
@@ -112,7 +111,15 @@ How far you can close it depends on the fire:
 
 - Fuel in coals or embers are more affected by airflow than those actively combusting.
 
-On open fires like **campfires**, **fireplaces** or **fire barrels**, the method of managing airflow is effectively shaping the fire, as the fire burns, it changes shape and airflow drifts back to fully open as the flames use up their fuel. Wood stoves and forges stay where you set them. And every fire's airflow starts fully open when you light it again.
+On open fires like **campfires**, **fireplaces** or **fire barrels**, the method of managing airflow is effectively shaping the fire, the minimum airflow reduces the more fuel you add. A fully loaded open fire can be packed more tightly, and limit oxygen. Over time, as the fuel burns, the minimum will increase again up to 50-70%. The airflow will open up completely once all the fuel has turned to embers.
+
+## Blowing on the Fire
+
+When a fire is in embers, coals or is dwindling, you can blow on the fire for a short burst of temperature. 
+Useful for getting a fire up to temperature just enough to ignite a piece of fuel without expending more fuel. 
+The temperature will go back down rapidly.
+
+There is currently no negative effect to blowing on fires, you cannot blow them out.
 
 ## Wind
 
