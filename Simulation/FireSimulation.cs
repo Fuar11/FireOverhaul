@@ -23,6 +23,7 @@ namespace FireOverhaul.Simulation
         public float totalRadiantPower;
         public float flamePower;
         public float coalsPower;
+        private float coalsPotentialPower; //what the coals would give at full air: the size of the bed, not how hard it's burning; decides Coals vs Embers
         public float emberPower;
         public float totalCoalFuelPower; //total power of all coal burning in any state
         public float totalUnweightedPower;
@@ -42,7 +43,11 @@ namespace FireOverhaul.Simulation
         //airflow
         public float airflowControl = 1f;
 
-        public float airflowMin = 0.25f;
+        public float airflowMin = 0.25f; //recalculated every step from how tightly the fuel can be packed
+
+        //fire shaping: a bigger pile can be packed tighter, which lowers the minimum airflow
+        private float airflowMinLoose = 0.25f; //minimum airflow for a small fire (PACKING_MASS_LOOSE or less)
+        private float airflowMinTight = 0.25f; //minimum airflow for a big pile (PACKING_MASS_TIGHT or more)
 
         //blow on fire
 
@@ -93,12 +98,11 @@ namespace FireOverhaul.Simulation
 
         public const float COOK_HEAT_TIME_CONSTANT = 120f; // game seconds
         public const float COOK_COOL_TIME_CONSTANT = 480f;
-
-        public const float AIRFLOW_OPEN_COALS_TIME = 10800f; // game seconds, 3 hours
-        public const float AIRFLOW_OPEN_RATE_CONSTANT = 0.3f;
-        public const float BLOW_AIRFLOW_BOOST = 0.5f;       // a full breath multiplies airflow by 1.5
-        public const float BLOW_FADE_TIME_CONSTANT = 7f;    // game seconds for the increased airflow from blowing to die out
-        public const float BLOW_HEAT_TIME_CONSTANT = 10f;    // game seconds for the glow to follow the increased airflow, up and down
+        public const float PACKING_MASS_LOOSE = 1f; // amount of remaining fuel in kg at or below which the fire can't be shaped at all
+        public const float PACKING_MASS_TIGHT = 5f; // amount of remaining fuel in kg at or above which the fire is packed as tight as it gets
+        public const float BLOW_AIRFLOW_BOOST = 0.5f;  // a full breath multiplies airflow by 1.5
+        public const float BLOW_FADE_TIME_CONSTANT = 7f;  // game seconds for the increased airflow from blowing to die out
+        public const float BLOW_HEAT_TIME_CONSTANT = 10f; // game seconds for the glow to follow the increased airflow, up and down
 
         //output heat
         public const float MAX_RADIANT_HEAT = 80f;     // °C, vanilla max
@@ -135,6 +139,7 @@ namespace FireOverhaul.Simulation
 
             flamePower = 0;
             coalsPower = 0;
+            coalsPotentialPower = 0;
             emberPower = 0;
             unlitFuelCount = 0;
 
@@ -142,22 +147,17 @@ namespace FireOverhaul.Simulation
 
             burnRateMult = Mathf.Clamp(Mathf.Pow(Mathf.Max(0f, totalFireTemperature) / BASELINE_INTERNAL_TEMP, 0.4f), 0.5f, 1.5f);
 
-            float totalEnergyRemainingAsFlame = 0f;
-            float flamingEnergyDifference = 0f; //energy difference of all burning fuel before and after this step
-
             float breathMultiplier = 1f + blowHeatFactor;
-            float boostedCorePower = 0f; 
+            float boostedCorePower = 0f;
+
+            UpdateAirflowMinimum(); //before the fuel loop, the fuel reads airflow inside it
 
             foreach (FireFuelItem fuel in fuelPool)
             {
 
-                totalEnergyRemainingAsFlame += fuel.energyRemainingAsFlame;
-                float energyBefore = fuel.remainingEnergy;
-                bool burningBefore = fuel.state == FireFuelItemState.Burning;
-
+               
                 fuel.UpdateStats(this, dt);
                 
-                if(burningBefore) flamingEnergyDifference += energyBefore - fuel.remainingEnergy;
 
                 int coalsWeight = fuel.state == FireFuelItemState.Coals ? fuel.coalsWeightFactor : 1;
                 float weightedAmount = fuel.currentPowerOutput * coalsWeight;
@@ -178,6 +178,7 @@ namespace FireOverhaul.Simulation
                         break;
                     case Enums.FireFuelItemState.Coals:
                         coalsPower += fuel.currentPowerOutput;
+                        coalsPotentialPower += fuel.currentPowerOutput / Mathf.Pow(airflow, fuel.GetAirflowExponent()); //undo the airflow factor, airflow is never below the stove's minimum so this can't divide by 0
                         totalFuelEnergy += fuel.remainingEnergy;
                         break;
                     case Enums.FireFuelItemState.Embers:
@@ -247,22 +248,6 @@ namespace FireOverhaul.Simulation
                 state = SetState();
             }
 
-            if(type != FireType.WoodStove && type != FireType.Forge)
-            {
-                if (totalEnergyRemainingAsFlame <= 0f)
-                {
-                    airflowControl = CalculateSmoothing(airflowControl, 1f, AIRFLOW_OPEN_COALS_TIME, dt);
-                }
-                else
-                {
-                    float burnedFraction = Mathf.Clamp01(flamingEnergyDifference / totalEnergyRemainingAsFlame);
-                    float airflowDifference = 1f - airflowControl;
-                    airflowControl = 1f - airflowDifference * (1f - burnedFraction * AIRFLOW_OPEN_RATE_CONSTANT);
-                }
-            }
-
-
-
             //Main.Logger.Log($"core {totalFireTemperature:0} | power {corePower:0} | coalShare {coalShareDebug:0.00} | limit {ambientTemperature + riselimitDebug:0}", ComplexLogger.FlaggedLoggingLevel.Debug);
         }
 
@@ -288,16 +273,17 @@ namespace FireOverhaul.Simulation
             if (flamePower >= DWINDLE_ENTER || (wasFlaming && flamePower >= DWINDLE_EXIT))
                 return FireState.Dwindling;
 
-            if (coalsPower >= COALS_ENTER_EXIT)
+            if (coalsPotentialPower >= COALS_ENTER_EXIT) //bed size, so shutting the airflow doesn't make the fire read as Embers sooner
             {
                 return FireState.Coals;
             }
 
             if(flamePower > 0) return FireState.Dwindling;
 
-            if (coalsPower + emberPower > 0f)
+            if (coalsPower + emberPower > 0f){
+                if(airflowControl != 1) airflowControl = 1;
                 return FireState.Embers;
-
+            }
             if (unlitFuelCount > 0 && totalFireTemperature >= HOT_CORE_MIN)
             {
                 return FireState.Embers;
@@ -415,9 +401,12 @@ namespace FireOverhaul.Simulation
 
         //other methods
 
+        //only a low fire can be blown on, a strong fire has to get its heat from fuel
+        public bool CanBlow() => state == FireState.Dwindling || state == FireState.Coals || state == FireState.Embers;
+
         public void BlowOnFire()
         {
-            if (state != FireState.Dwindling && state != FireState.Coals && state != FireState.Embers) return;
+            if (!CanBlow()) return;
 
             blowHeatFactor = BLOW_AIRFLOW_BOOST;
 
@@ -432,10 +421,31 @@ namespace FireOverhaul.Simulation
 
         private void SetAirflowMinimum()
         {
-            if (type == FireType.Campfire) airflowMin = 0.7f;
-            else if (type == FireType.FireBarrel || type == FireType.Fireplace || type == FireType.RimGrill) airflowMin = 0.5f;
-            else if (type == FireType.WoodStove || type == FireType.Forge) airflowMin = 0.25f;
-            else airflowMin = 0.35f;
+            if (type == FireType.Campfire) { airflowMinLoose = 0.7f; airflowMinTight = 0.4f; }
+            else if (type == FireType.FireBarrel || type == FireType.Fireplace || type == FireType.RimGrill) { airflowMinLoose = 0.5f; airflowMinTight = 0.35f; }
+            else if (type == FireType.WoodStove || type == FireType.Forge) { airflowMinLoose = 0.2f; airflowMinTight = 0.2f; } //mechanical damper, independent of the pile
+            else { airflowMinLoose = 0.35f; airflowMinTight = 0.35f; }
+
+            airflowMin = airflowMinLoose;
+        }
+
+        //the more fuel is left on the fire, the tighter it can be packed to starve it of air. As the fuel burns down it opens up again and lets in more air
+        private void UpdateAirflowMinimum()
+        {
+            if (airflowMinLoose == airflowMinTight)
+            {
+                airflowMin = airflowMinLoose;
+                return;
+            }
+
+            float remainingMass = 0f;
+            foreach (FireFuelItem fuel in fuelPool)
+            {
+                if (fuel.state != FireFuelItemState.Ash) remainingMass += fuel.remainingMass;
+            }
+
+            float packing = Mathf.InverseLerp(PACKING_MASS_LOOSE, PACKING_MASS_TIGHT, remainingMass);
+            airflowMin = Mathf.Lerp(airflowMinLoose, airflowMinTight, packing);
         }
 
         private void SetHeatConcentration()

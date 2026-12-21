@@ -326,12 +326,12 @@ namespace FireOverhaul.Patches
             }
         }
 
-        // "Blow Fire" mouse button, placed to the right of the airflow slider.
+        // "Blow Fire" mouse button, centred below the airflow slider, shown only while the fire can be blown on.
         // Same clone as RemoveFuelButton; it lives under the mouse-button container, so it hides with it on a controller.
         internal static class BlowFireButton
         {
             private const string LABEL = "Blow Fire";
-            private const float GAP = 30f; // UI units between the slider's value label and the button
+            private const float GAP = 15f; // UI units between the bottom of the slider bar and the top of the button
 
             private static GameObject? button;
             private static UIWidget[] buttonWidgets = Array.Empty<UIWidget>();
@@ -341,11 +341,12 @@ namespace FireOverhaul.Patches
                 if (button == null) Build(panel);
                 if (button == null) return;
 
-                bool show = Panel_FeedFire_AddSlider.GetFire(panel) != null;
+                FireOverhaulComponent? fire = Panel_FeedFire_AddSlider.GetFire(panel);
+                bool show = fire != null && fire.fireSim.CanBlow();
                 if (button.activeSelf != show) button.SetActive(show);
 
                 // Done every frame: the button and the slider sit under different parents, so line them up in world space.
-                if (show) PlaceNextToSlider();
+                if (show) PlaceUnderSlider();
             }
 
             private static void Build(Panel_FeedFire panel)
@@ -393,7 +394,7 @@ namespace FireOverhaul.Patches
                 button = copy;
             }
 
-            private static void PlaceNextToSlider()
+            private static void PlaceUnderSlider()
             {
                 SliderRow? row = Panel_FeedFire_AddSlider.airflowRow;
                 if (button == null || row == null || row.Root == null) return;
@@ -403,18 +404,18 @@ namespace FireOverhaul.Patches
 
                 Transform parent = button.transform.parent;
 
-                // The slider object holds the bar and the value label ("85%"), not the row name.
-                if (!TryGetBounds(console.m_SliderObject.GetComponentsInChildren<UIWidget>(true), parent, out Bounds slider)) return;
+                // Only the bar itself: the slider object also holds the value label ("85%"), which would pull the centre to the right.
+                if (!TryGetBounds(console.m_SliderObject.GetComponentsInChildren<UIWidget>(true), parent, out Bounds bar, skipLabels: true)) return;
                 if (!TryGetBounds(buttonWidgets, parent, out Bounds own)) return;
 
                 Vector3 p = button.transform.localPosition;
-                p.x += slider.max.x + GAP - own.min.x;   // button's left edge just right of the slider
-                p.y += slider.center.y - own.center.y;   // vertically centred on the slider
+                p.x += bar.center.x - own.center.x;         // centred under the bar
+                p.y += (bar.min.y - GAP) - own.max.y;       // top of the button just below the bar
                 button.transform.localPosition = p;
             }
 
             // Bounds of the visible widgets, in relativeTo's local space.
-            private static bool TryGetBounds(IEnumerable<UIWidget> widgets, Transform relativeTo, out Bounds bounds)
+            private static bool TryGetBounds(IEnumerable<UIWidget> widgets, Transform relativeTo, out Bounds bounds, bool skipLabels = false)
             {
                 bounds = default;
                 bool any = false;
@@ -422,6 +423,7 @@ namespace FireOverhaul.Patches
                 foreach (UIWidget widget in widgets)
                 {
                     if (widget == null || !widget.enabled || !widget.gameObject.activeInHierarchy || widget.color.a <= 0.01f) continue;
+                    if (skipLabels && widget.TryCast<UILabel>() != null) continue;
 
                     var corners = widget.worldCorners;
                     for (int i = 0; i < 4; i++)

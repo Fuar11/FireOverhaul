@@ -61,11 +61,8 @@ namespace FireOverhaul.Simulation
         public const float AIRFLOW_EXP_COALS = 1.5f;
         public const float AIRFLOW_EXP_EMBERS = 1.5f;
 
-        //used as airflow control for open fires
-        public float energyRemainingAsFlame => state == FireFuelItemState.Burning
-        ? Mathf.Max(0f, (coalsThreshold - burnAmount) * energyContent)
-        : 0f;
-
+        //physical fuel left, used for how tightly an open fire can be packed
+        public float remainingMass => energyContent > 0f ? mass * remainingEnergy / energyContent : 0f;
 
         public FireFuelItem(string gearName, string name, FuelType type, float timeToIgniteAtTemp, float ignitionTemp, float maxPowerOutput, float energyContent, float coalsThreshold, float embersThreshold, float charcoalYield, float fuelMass)
         {
