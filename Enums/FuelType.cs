@@ -17,7 +17,8 @@ namespace FireOverhaul.Enums
         Synthetic = 5,
         Book = 6,
         Cloth = 7,
-        Organic = 8
+        Organic = 8,
+        Wax = 9,
 
     }
 }

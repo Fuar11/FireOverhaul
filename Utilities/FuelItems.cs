@@ -23,6 +23,7 @@ namespace FireOverhaul.Utilities
             if (name.ToLowerInvariant().Contains("coal")) return new FireFuelItem(name, "Coal", FuelType.Coal, 8, 800, 6000f, 20_500_000f, 0.2f, 0.95f, 0f, 0.3f);
             if (name.ToLowerInvariant().Contains("book")) return new FireFuelItem(name, "Book", FuelType.Book, 2, 250, 3500f, 6_500_000f, 0.85f, 0.95f, 0.02f, 0.5f);
             if (name.ToLowerInvariant().Contains("firelog")) return new FireFuelItem(name, "Firelog", FuelType.Synthetic, 3f, 350, 5500f, 36_000_000f, 0.75f, 0.95f, 0.1f, 2f);
+            if (name.ToLowerInvariant().Contains("candle")) return new FireFuelItem(name, "Candle", FuelType.Wax, 0.1f, 200f, 5000f, 16_800_000, 0.97f, 0.99f, 0f, 0.4f);
 
            //tinder/kindling
             if( name.ToLowerInvariant().Contains("gear_tinder") || name.ToLowerInvariant().Contains("bark")) return new FireFuelItem(name, "Wood Tinder", FuelType.Paper, 0.5f, 50, 1500f, 1_000_00f, 0.7f, 0.99f, 0f, 0.05f);

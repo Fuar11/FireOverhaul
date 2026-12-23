@@ -140,6 +140,15 @@ namespace FireOverhaul.Simulation
                 coalsRadiantFraction = 0.65f;
                 embersRadiantFraction = 0.45f;
             }
+            else if(type == FuelType.Wax)
+            {
+                coalsPowerFactor = 0.2f;
+                emberPowerFactor = 0.02f;
+                coalsWeightFactor = 4;
+                burningRadiantFraction = 0.3f;
+                coalsRadiantFraction = 0.65f;
+                embersRadiantFraction = 0.45f;
+            }
             else if (type == FuelType.Cloth)
             {
                 coalsPowerFactor = 0.005f;
@@ -225,7 +234,7 @@ namespace FireOverhaul.Simulation
 
                 if (burnAmount >= coalsThreshold)
                 { 
-                    if(type == FuelType.Paper || type == FuelType.Organic || type == FuelType.Cloth)
+                    if(type == FuelType.Paper || type == FuelType.Organic || type == FuelType.Cloth || type == FuelType.Wax)
                     {
                         ReduceToAsh();
                     }
@@ -279,6 +288,7 @@ namespace FireOverhaul.Simulation
                 case FuelType.Book:
                     return CalculateBookCombustion();
                 case FuelType.Synthetic:
+                case FuelType.Wax:
                     return CalculateFireLogCombustion();
                 default: return CalculateFirewoodCombustion();
             }
